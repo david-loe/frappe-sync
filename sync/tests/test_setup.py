@@ -33,6 +33,21 @@ def _db_stub(**overrides):
 
 
 class TestSetupHooks(unittest.TestCase):
+	def test_optional_state_index_never_falls_back_to_copy(self):
+		from unittest.mock import Mock
+
+		db = Mock()
+		db.has_index.return_value = False
+		db.has_column.return_value = True
+		db.sql.side_effect = RuntimeError(1846, "algorithm unavailable")
+		with patch.object(setup.frappe, "db", db), patch.object(setup.frappe, "logger"):
+			setup.ensure_state_prefix_index()
+			db.sql.assert_called_once()
+			self.assertIn("ALGORITHM=NOCOPY, LOCK=NONE", db.sql.call_args.args[0])
+			db.sql.side_effect = RuntimeError(1205, "lock timeout")
+			with self.assertRaises(RuntimeError):
+				setup.ensure_state_prefix_index()
+
 	def test_equivalent_index_is_reused(self):
 		from unittest.mock import Mock
 

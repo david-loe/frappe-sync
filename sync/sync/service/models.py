@@ -150,6 +150,8 @@ class SyncDefinitionConfig:
 	record_processing_script: str | None = None
 	record_processing_document_fields: list[str] | None = None
 	script_parameters: dict[str, Any] | None = None
+	# Restrict missing-source audits to these canonical record-key prefixes.
+	state_key_prefixes: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)

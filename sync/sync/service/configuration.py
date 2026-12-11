@@ -446,12 +446,23 @@ def _get_frappe_write_hooks(sync_definition_doc: Any) -> tuple[SyncFrappeWriteHo
 	return config_access_service._normalize_frappe_write_hooks(rows)
 
 
+def runtime_hooks(name):
+	"""Site extensions are optional when using the engine outside an initialized site."""
+	if getattr(getattr(frappe, "local", None), "site", None):
+		for path in frappe.get_hooks(name):
+			yield frappe.get_attr(path)
+
+
 def _merge_partner_runtime_settings(config: SyncDefinitionConfig, partner_doc: Any) -> SyncDefinitionConfig:
 	partner_time_zone = time_utils_service._get_partner_time_zone(partner_doc)
 	if isinstance(config, SyncDefinitionConfig):
-		return replace(config, partner_time_zone=partner_time_zone)
-	config.partner_time_zone = partner_time_zone
-	return _coerce_config(config)
+		config = replace(config, partner_time_zone=partner_time_zone)
+	else:
+		config.partner_time_zone = partner_time_zone
+		config = _coerce_config(config)
+	for handler in runtime_hooks("sync_runtime_config"):
+		config = handler(config)
+	return config
 
 
 def _parse_filter_expression(raw: Any) -> list | dict | None:

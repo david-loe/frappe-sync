@@ -82,6 +82,33 @@ def ensure_scripted_processing_indexes():
 	if frappe.db.table_exists("Journal Entry") and frappe.get_meta("Journal Entry").has_field("reversal_of"):
 		ensure_index("Journal Entry", ("reversal_of", "docstatus"), "sync_reversal_status_index")
 
+	if frappe.db.db_type == "mariadb" and frappe.db.table_exists("Sync Record State"):
+		ensure_state_prefix_index()
+
+
+def ensure_state_prefix_index():
+	"""Index existing serialized keys without rewriting state or blocking writers."""
+	table = "tabSync Record State"
+	if frappe.db.has_index(table, "sync_key_scope_idx"):
+		return
+	try:
+		frappe.db.commit()
+		if not frappe.db.has_column("Sync Record State", "sync_key_prefix"):
+			frappe.db.sql(
+				"ALTER TABLE `tabSync Record State` ADD COLUMN sync_key_prefix VARCHAR(7) "
+				"AS (LEFT(record_key,7)) VIRTUAL, ALGORITHM=INSTANT, LOCK=NONE"
+			)
+		frappe.db.sql(
+			"ALTER TABLE `tabSync Record State` ADD INDEX sync_key_scope_idx "
+			"(sync_definition,sync_key_prefix,name), ALGORITHM=NOCOPY, LOCK=NONE"
+		)
+	except Exception as exc:
+		# MariaDB reports unsupported online ALTER algorithms/locking with these
+		# error codes. Leave the existing LIKE scan available on such engines.
+		if not exc.args or exc.args[0] not in (1845, 1846, 1847):
+			raise
+		frappe.logger("sync").warning("Online state prefix index unavailable: %s", exc)
+
 
 def ensure_sync_run_retention_indexes():
 	if not frappe.db.table_exists(SYNC_RUN):

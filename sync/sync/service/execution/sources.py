@@ -435,6 +435,13 @@ def _iter_partner_source_batches(
 	*,
 	apply_delta_filter: bool = True,
 ):
+	from sync.sync.service.configuration import runtime_hooks
+
+	if getattr(config, "sync_type", None) == "Frappe <- Partner":
+		for handler in runtime_hooks("sync_incoming_batches"):
+			batches = handler(config, connector, context)
+			if batches is not None:
+				return batches
 	if getattr(config, "partner_source_script", None):
 		from sync.sync.service.execution.script_support import prepare_source
 

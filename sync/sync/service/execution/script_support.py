@@ -339,11 +339,11 @@ class PreparedSource:
 
 
 @contextmanager
-def reuse_prepared_source(source):
+def reuse_prepared_source(source, *, strict=False):
 	"""Offer a snapshot to an immediately following run in the same process."""
 	if not isinstance(source, PreparedSource):
 		raise TypeError("Expected a prepared source")
-	token = _reusable_source.set(source)
+	token = _reusable_source.set((source, strict))
 	try:
 		yield
 	finally:
@@ -352,12 +352,14 @@ def reuse_prepared_source(source):
 
 @contextmanager
 def prepare_source(config, connector):
-	prepared = _reusable_source.get()
-	if prepared is not None:
+	reuse = _reusable_source.get()
+	if reuse is not None:
+		prepared, strict = reuse
 		try:
 			prepared.verify(config, connector)
 		except SourceChanged:
-			pass
+			if strict:
+				raise
 		else:
 			yield iter(prepared)
 			return

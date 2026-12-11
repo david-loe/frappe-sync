@@ -414,21 +414,44 @@ def unchanged_plan(plan):
 	)
 
 
-def iter_states(config, seen=None, progress=None):
+def state_pages(config, *, include_details):
+	fields = ["name", "record_key"]
+	if include_details:
+		fields.extend(["state", "source_record"])
+	prefixes = config.state_key_prefixes
+	if (
+		prefixes
+		and all(len(p) == 7 and not any(c in p for c in ("%", "_", "\\")) for p in prefixes)
+		and frappe.db.db_type == "mariadb"
+		and frappe.db.has_index("tabSync Record State", "sync_key_scope_idx")
+	):
+		for prefix in dict.fromkeys(prefixes):
+			cursor = ""
+			while rows := frappe.db.sql(
+				f"SELECT {', '.join(fields)} FROM `tabSync Record State` FORCE INDEX (sync_key_scope_idx) "
+				"WHERE sync_definition=%s AND sync_key_prefix=%s AND name>%s ORDER BY name LIMIT 1000",
+				(config.name, prefix, cursor),
+				as_dict=True,
+			):
+				yield rows
+				cursor = rows[-1].name
+		return
 	cursor = ""
+	while rows := frappe.get_all(
+		STATE_DOCTYPE,
+		filters={"sync_definition": config.name, "name": [">", cursor]},
+		or_filters=[["record_key", "like", p + "%"] for p in prefixes] or None,
+		fields=fields,
+		order_by="name asc",
+		limit=1000,
+	):
+		yield rows
+		cursor = rows[-1].name
+
+
+def iter_states(config, seen=None, progress=None):
 	count = 0
-	while True:
-		rows = frappe.get_all(
-			STATE_DOCTYPE,
-			filters={"sync_definition": config.name, "name": [">", cursor]},
-			fields=["name", "record_key"]
-			if seen is not None
-			else ["name", "record_key", "state", "source_record"],
-			order_by="name asc",
-			limit=1000,
-		)
-		if not rows:
-			return
+	for rows in state_pages(config, include_details=seen is None):
 		count += len(rows)
 		if progress:
 			progress.report("check missing source", count)
@@ -443,7 +466,6 @@ def iter_states(config, seen=None, progress=None):
 					fields=["name", "record_key", "state", "source_record"],
 					order_by="name asc",
 				)
-		cursor = rows[-1].name
 
 
 def preview_priority(item):

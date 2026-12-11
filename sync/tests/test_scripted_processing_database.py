@@ -225,6 +225,22 @@ class TestScriptedProcessingDatabase(_ScriptedProcessingDatabaseCase):
 		self.assertEqual(len(calls), 202)
 		self.assertEqual(len(set(calls)), 202)
 
+	def test_scoped_state_scan_includes_existing_primary_and_alias_keys(self):
+		keys = []
+		for source_id in ("2030-1", "2031-2", "2031-3", "2032-4"):
+			record = {"id": source_id}
+			key = record_key(self.config, record)
+			state = {"alias_of": keys[1]} if source_id == "2031-3" else {}
+			scripted.persist_state(self.config, key, record, {}, state, [], 1)
+			keys.append(key)
+		cfg = replace(self.config, state_key_prefixes=('["2031-', '["2032-'))
+		self.assertEqual({row.record_key for row in scripted.iter_states(cfg)}, set(keys[1:]))
+		seen = {keys[1]}
+		actual = {row.record_key for row in scripted.iter_states(cfg, seen)}
+		with patch.object(frappe.db, "has_index", return_value=False):
+			self.assertEqual({row.record_key for row in scripted.iter_states(cfg, seen)}, actual)
+		self.assertEqual(actual, set(keys[2:]))
+
 	def test_missing_source_scan_loads_details_only_for_unseen_states(self):
 		from types import SimpleNamespace
 
